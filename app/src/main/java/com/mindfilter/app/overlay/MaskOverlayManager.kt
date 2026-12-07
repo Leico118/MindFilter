@@ -45,6 +45,8 @@ class MaskOverlayManager(
         /** Petite zone tactile posée sur le bouton « i » (le reste du masque reste traversable). */
         var info: View? = null
         var infoLp: WindowManager.LayoutParams? = null
+        /** Fenêtre du masque lui-même (une petite fenêtre par masque, jamais tout l'écran). */
+        var lp: WindowManager.LayoutParams? = null
     }
 
     /** Appui sur le « i » d'un masque : la catégorie s'affiche à la place de « Masqué ». */
@@ -168,10 +170,10 @@ class MaskOverlayManager(
         }
         try {
             // La fenêtre des masques doit être en place (son jeton sert à rattacher le verre).
-            val token = ensureContainer()?.windowToken
+            val token = e.view.windowToken
             if (token == null) {
                 e.view.alpha = 1f
-                container?.post { if (entries.containsValue(e)) place(e) }
+                e.view.post { if (entries.containsValue(e)) place(e) }
                 return
             }
             val g = (e.glass as? GlassWindow) ?: GlassWindow(context, dark, token).also { e.glass = it }
@@ -335,11 +337,6 @@ class MaskOverlayManager(
     private val entries = LinkedHashMap<String, Entry>()
     private var dark = false
 
-    private var container: FrameLayout? = null
-    /** Position de notre fenêtre sur l'écran (normalement 0,0). */
-    private var originX = 0
-    private var originY = 0
-    private val loc = IntArray(2)
 
     val count: Int get() = entries.size
 
@@ -444,78 +441,53 @@ class MaskOverlayManager(
         detach()
     }
 
-    private fun ensureContainer(): FrameLayout? {
-        container?.let { return it }
-        val c = FrameLayout(context).apply {
-            clipChildren = true
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            // Si la fenêtre n'est pas exactement en (0,0), on corrige toutes les positions.
-            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                v.getLocationOnScreen(loc)
-                if (loc[0] != originX || loc[1] != originY) {
-                    originX = loc[0]
-                    originY = loc[1]
-                    entries.values.forEach { place(it) }
-                }
-            }
-        }
-        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+    /**
+     * Fenêtre d'un masque, à la taille exacte de la zone cachée. Surtout PAS une fenêtre qui
+     * couvre tout l'écran : ColorOS (Oppo, OnePlus…) la prend pour une attaque par superposition
+     * et retire aussitôt le service d'accessibilité.
+     */
+    private fun newMaskLp(shown: Rect) = WindowManager.LayoutParams(
+        shown.width().coerceAtLeast(1),
+        shown.height().coerceAtLeast(1),
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-        val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            flags,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 0
-            title = "MindFilterMasks"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                fitInsetsTypes = 0
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-        return try {
-            wm.addView(c, p)
-            originX = 0
-            originY = 0
-            container = c
-            c
-        } catch (e: Exception) {
-            null
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = shown.left
+        y = shown.top
+        title = "MindFilterMask"
+        windowAnimations = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
     }
 
-    private fun detach() {
-        val c = container ?: return
-        container = null
-        try {
-            wm.removeViewImmediate(c)
-        } catch (_: Exception) {
-        }
-    }
+    /** Plus de fenêtre commune : chaque masque a la sienne. */
+    private fun detach() {}
 
     private fun add(t: MaskTarget): Boolean {
-        val c = ensureContainer() ?: return false
         val view = MaskView(context, dark, relay)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         view.setHue(hue)
         view.setFakeGlass(fakeGlass)
         view.setPending(t.kind == MaskTarget.KIND_PENDING)
         val e = Entry(view, Rect(t.rect), Rect(t.clip))
         e.label = t.label
         val shown = visiblePart(e.rect, e.clip)
-        val lp = FrameLayout.LayoutParams(shown.width().coerceAtLeast(1), shown.height().coerceAtLeast(1))
-        lp.gravity = Gravity.TOP or Gravity.START
+        val lp = newMaskLp(shown)
         return try {
-            c.addView(view, lp)
+            if (shown.isEmpty) view.visibility = View.INVISIBLE
+            wm.addView(view, lp)
+            e.lp = lp
             e.pending = t.kind == MaskTarget.KIND_PENDING
             entries[t.key] = e
             place(e)
@@ -552,13 +524,13 @@ class MaskOverlayManager(
             return
         }
         e.view.visibility = View.VISIBLE
-        e.view.translationX = (shown.left - originX).toFloat()
-        e.view.translationY = (shown.top - originY).toFloat()
-        val lp = e.view.layoutParams ?: return
-        if (lp.width != shown.width() || lp.height != shown.height()) {
+        val lp = e.lp ?: return
+        if (lp.x != shown.left || lp.y != shown.top || lp.width != shown.width() || lp.height != shown.height()) {
+            lp.x = shown.left
+            lp.y = shown.top
             lp.width = shown.width()
             lp.height = shown.height()
-            e.view.layoutParams = lp
+            try { wm.updateViewLayout(e.view, lp) } catch (_: Exception) {}
         }
     }
 
@@ -589,16 +561,15 @@ class MaskOverlayManager(
         }
         try {
             e.view.animate().cancel()
-            val c = container
-            if (e.pending && e.view.visibility == View.VISIBLE && c != null) {
+            if (e.pending && e.view.visibility == View.VISIBLE) {
                 // Image jugée sans problème : le masque « Analyse… » s'efface en douceur au
                 // lieu de disparaître d'un coup (moins de clignotements en défilant).
                 val v = e.view
                 v.animate().alpha(0f).setDuration(180).withEndAction {
-                    try { c.removeView(v) } catch (_: Exception) {}
+                    try { wm.removeViewImmediate(v) } catch (_: Exception) {}
                 }.start()
             } else {
-                c?.removeView(e.view)
+                wm.removeViewImmediate(e.view)
             }
         } catch (_: Exception) {
         }
