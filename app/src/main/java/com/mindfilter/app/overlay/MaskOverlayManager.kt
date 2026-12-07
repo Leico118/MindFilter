@@ -47,6 +47,12 @@ class MaskOverlayManager(
         var infoLp: WindowManager.LayoutParams? = null
         /** Fenêtre du masque lui-même (une petite fenêtre par masque, jamais tout l'écran). */
         var lp: WindowManager.LayoutParams? = null
+        var host: FrameLayout? = null
+        /** Position et taille actuelles de cette fenêtre sur l'écran. */
+        val win = Rect()
+        /** Position précédente de la fenêtre, tant qu'Android n'a pas fini de la déplacer. */
+        val prevWin = Rect()
+        var reanchorUntil = 0L
     }
 
     /** Appui sur le « i » d'un masque : la catégorie s'affiche à la place de « Masqué ». */
@@ -483,27 +489,86 @@ class MaskOverlayManager(
         val e = Entry(view, Rect(t.rect), Rect(t.clip))
         e.label = t.label
         val shown = visiblePart(e.rect, e.clip)
-        val lp = newMaskLp(shown)
+        val (host, lp) = obtainHost(shown) ?: return false
         return try {
             if (shown.isEmpty) view.visibility = View.INVISIBLE
-            wm.addView(view, lp)
+            val vlp = FrameLayout.LayoutParams(shown.width().coerceAtLeast(1), shown.height().coerceAtLeast(1))
+            vlp.gravity = Gravity.TOP or Gravity.START
+            host.addView(view, vlp)
+            e.host = host
             e.lp = lp
+            e.win.set(lp.x, lp.y, lp.x + lp.width, lp.y + lp.height)
             e.pending = t.kind == MaskTarget.KIND_PENDING
             entries[t.key] = e
             place(e)
-            // Apparition très courte : le contenu n'a pas le temps d'être lu.
             // Opaque immédiatement : aucune image où le contenu dessous serait visible.
             view.alpha = 1f
             true
         } catch (ex: Exception) {
+            releaseHost(host)
             false
         }
+    }
+
+    // ------------------------------------------------------------------------------
+    // Fenêtres des masques
+    // ------------------------------------------------------------------------------
+    //
+    // Chaque masque a sa propre fenêtre, un peu plus haute que lui (marge au-dessus et en
+    // dessous). Pendant un défilement, le masque glisse DANS sa fenêtre (instantané, sans passer
+    // par Android) ; la fenêtre n'est déplacée que lorsqu'il en approche du bord, et sa taille
+    // ne change presque jamais (un redimensionnement de fenêtre est lent). Des fenêtres vides
+    // sont gardées en réserve : un nouveau masque apparaît sans attendre Android.
+
+    private val pool = ArrayList<FrameLayout>()
+    private val marginMax = (160 * context.resources.displayMetrics.density).toInt()
+
+    private fun obtainHost(shown: Rect): Pair<FrameLayout, WindowManager.LayoutParams>? {
+        while (pool.isNotEmpty()) {
+            val h = pool.removeAt(pool.size - 1)
+            val lp = h.layoutParams as? WindowManager.LayoutParams ?: continue
+            if (h.windowToken == null) continue
+            h.visibility = View.VISIBLE
+            return h to lp
+        }
+        val h = FrameLayout(context).apply {
+            clipChildren = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        val lp = newMaskLp(withMargin(shown))
+        return try {
+            wm.addView(h, lp)
+            h to lp
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun releaseHost(h: FrameLayout) {
+        h.removeAllViews()
+        if (pool.size < POOL_MAX && h.windowToken != null) {
+            h.visibility = View.INVISIBLE
+            pool.add(h)
+        } else {
+            try { wm.removeViewImmediate(h) } catch (_: Exception) {}
+        }
+    }
+
+    /** Zone de fenêtre pour un masque : le masque plus une marge, sans approcher la taille de l'écran. */
+    private fun withMargin(shown: Rect): Rect {
+        val h = context.resources.displayMetrics.heightPixels
+        val margin = ((h * 0.8f - shown.height()) / 2f).toInt().coerceIn(0, marginMax)
+        return Rect(shown.left, shown.top - margin, shown.right, shown.bottom + margin)
     }
 
     /** Partie de la publication à couvrir : sa zone complète, limitée à la liste visible. */
     companion object {
         /** Délai d'immobilité avant de replacer les boucliers. */
         const val SETTLE_MS = 160L
+        /** Fenêtres vides gardées prêtes. */
+        const val POOL_MAX = 6
+        /** Temps laissé à Android pour déplacer une fenêtre. */
+        const val REANCHOR_MS = 60L
     }
 
     private fun visiblePart(full: Rect, clip: Rect): Rect {
@@ -525,12 +590,48 @@ class MaskOverlayManager(
         }
         e.view.visibility = View.VISIBLE
         val lp = e.lp ?: return
-        if (lp.x != shown.left || lp.y != shown.top || lp.width != shown.width() || lp.height != shown.height()) {
-            lp.x = shown.left
-            lp.y = shown.top
-            lp.width = shown.width()
-            lp.height = shown.height()
-            try { wm.updateViewLayout(e.view, lp) } catch (_: Exception) {}
+        val host = e.host ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        // Le masque approche du bord de sa fenêtre (ou en sort) : on replace la fenêtre AVANT
+        // qu'il n'en sorte, centrée sur lui.
+        val slack = ((lp.height - shown.height()) / 4).coerceAtLeast(0)
+        val inside = shown.left >= e.win.left && shown.right <= e.win.right &&
+            shown.top >= e.win.top + slack && shown.bottom <= e.win.bottom - slack
+        if (!inside) {
+            // Même taille si elle convient encore (simple déplacement, rapide), sinon nouvelle taille.
+            val keepSize = lp.width == shown.width() && lp.height >= shown.height() &&
+                lp.height <= shown.height() + 2 * marginMax + 1
+            e.prevWin.set(e.win)
+            e.reanchorUntil = now + REANCHOR_MS
+            if (keepSize) {
+                val top = shown.top - (lp.height - shown.height()) / 2
+                e.win.set(shown.left, top, shown.right, top + lp.height)
+            } else {
+                e.win.set(withMargin(shown))
+            }
+            lp.x = e.win.left
+            lp.y = e.win.top
+            lp.width = e.win.width()
+            lp.height = e.win.height()
+            try { wm.updateViewLayout(host, lp) } catch (_: Exception) {}
+            // Une fois la fenêtre déplacée par Android, le masque reprend sa taille exacte.
+            e.view.postDelayed({ if (entries.containsValue(e)) place(e) }, REANCHOR_MS + 10)
+        }
+        // Position du masque dans sa fenêtre : instantané. Pendant qu'Android déplace la fenêtre
+        // (une ou deux images), le masque couvre la zone pour l'ancienne ET la nouvelle position :
+        // aucun saut, rien ne dépasse.
+        val r = Rect(shown).apply { offset(-e.win.left, -e.win.top) }
+        if (now < e.reanchorUntil && !e.prevWin.isEmpty) {
+            r.union(Rect(shown).apply { offset(-e.prevWin.left, -e.prevWin.top) })
+            r.intersect(0, 0, lp.width, lp.height)
+        }
+        e.view.translationX = r.left.toFloat()
+        e.view.translationY = r.top.toFloat()
+        val vlp = e.view.layoutParams
+        if (vlp != null && (vlp.width != r.width() || vlp.height != r.height())) {
+            vlp.width = r.width()
+            vlp.height = r.height()
+            e.view.layoutParams = vlp
         }
     }
 
@@ -561,15 +662,15 @@ class MaskOverlayManager(
         }
         try {
             e.view.animate().cancel()
-            if (e.pending && e.view.visibility == View.VISIBLE) {
+            val host = e.host
+            if (host == null) {
+                // rien
+            } else if (e.pending && e.view.visibility == View.VISIBLE) {
                 // Image jugée sans problème : le masque « Analyse… » s'efface en douceur au
                 // lieu de disparaître d'un coup (moins de clignotements en défilant).
-                val v = e.view
-                v.animate().alpha(0f).setDuration(180).withEndAction {
-                    try { wm.removeViewImmediate(v) } catch (_: Exception) {}
-                }.start()
+                e.view.animate().alpha(0f).setDuration(180).withEndAction { releaseHost(host) }.start()
             } else {
-                wm.removeViewImmediate(e.view)
+                releaseHost(host)
             }
         } catch (_: Exception) {
         }
