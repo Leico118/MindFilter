@@ -120,6 +120,8 @@ fun SettingsScreen(resumeTick: Int) {
 
         item { LockCard(resumeTick) }
 
+        item { DiagnosticCard() }
+
         item { KeeperCard(resumeTick) }
 
         item {
@@ -648,6 +650,31 @@ private fun KeeperCard(resumeTick: Int) {
             PillButton("Copier la commande", Modifier.fillMaxWidth()) {
                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(cmd))
             }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticCard() {
+    val g = LocalGlass.current
+    val ctx = LocalContext.current
+    GlassCard {
+        Header(
+            Icons.Filled.Lock,
+            g.accent,
+            "Diagnostic",
+            "Raison des derniers arrêts de MindFilter et journal technique (rien de ce qui est affiché à l'écran)",
+        )
+        Spacer(Modifier.height(12.dp))
+        PillButton("Copier le diagnostic", Modifier.fillMaxWidth()) {
+            Thread {
+                val text = com.mindfilter.app.Diagnostics.report(ctx)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic MindFilter", text))
+                    android.widget.Toast.makeText(ctx, "Diagnostic copié", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }.start()
         }
     }
 }

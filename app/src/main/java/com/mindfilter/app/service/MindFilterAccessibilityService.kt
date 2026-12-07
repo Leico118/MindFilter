@@ -162,6 +162,17 @@ class MindFilterAccessibilityService : AccessibilityService() {
         ServiceStatus.connected.value = true
         // Vérifie de temps en temps s'il existe une nouvelle version (au plus toutes les 6 h).
         workerHandler.postDelayed(updateCheck, 30_000)
+        // Journal technique : copie régulière, pour savoir ce qui précédait un arrêt.
+        diagHandler.post(diagSnapshot)
+    }
+
+    private val diagThread = HandlerThread("mindfilter-diag").also { it.start() }
+    private val diagHandler = Handler(diagThread.looper)
+    private val diagSnapshot: Runnable = object : Runnable {
+        override fun run() {
+            com.mindfilter.app.Diagnostics.snapshot(this@MindFilterAccessibilityService)
+            diagHandler.postDelayed(this, 10_000)
+        }
     }
 
     private val updateCheck: Runnable = object : Runnable {

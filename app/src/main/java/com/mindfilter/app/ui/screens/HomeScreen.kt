@@ -111,7 +111,7 @@ fun HomeScreen(resumeTick: Int, onOpenCategories: () -> Unit, onOpenApps: () -> 
                     Spacer(Modifier.height(12.dp))
                     PillButton("Copier le rapport", Modifier.fillMaxWidth()) {
                         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Rapport MindFilter", crash))
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Rapport MindFilter", com.mindfilter.app.Diagnostics.report(ctx)))
                         android.widget.Toast.makeText(ctx, "Rapport copié", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     Spacer(Modifier.height(8.dp))
