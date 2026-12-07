@@ -30,7 +30,9 @@ object CrashLog {
                 File(app.filesDir, FILE).writeText(text)
             } catch (_: Throwable) {
             }
-            previous?.uncaughtException(t, e)
+            // Erreur dans un fil secondaire (analyse, images…) : notée sans fermer l'appli, sinon
+            // Android coupe le service d'accessibilité. Seul le fil principal arrête l'appli.
+            if (t === android.os.Looper.getMainLooper().thread) previous?.uncaughtException(t, e)
         }
     }
 

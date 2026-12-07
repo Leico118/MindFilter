@@ -8,5 +8,6 @@ class MindFilterApp : Application() {
         super.onCreate()
         CrashLog.install(this)
         AppSettings.init(this)
+        try { com.mindfilter.app.service.ServiceKeeper.start(this) } catch (_: Throwable) { }
     }
 }

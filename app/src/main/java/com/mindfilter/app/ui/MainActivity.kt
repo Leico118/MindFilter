@@ -108,6 +108,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick.value += 1
+        try { com.mindfilter.app.service.ServiceKeeper.ensure(this) } catch (_: Throwable) { }
         Updater.recoverIfStuck()
         // Vérification discrète d'une nouvelle version (au plus toutes les 6 h).
         val app = applicationContext

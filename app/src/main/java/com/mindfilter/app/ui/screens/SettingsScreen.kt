@@ -120,6 +120,8 @@ fun SettingsScreen(resumeTick: Int) {
 
         item { LockCard(resumeTick) }
 
+        item { KeeperCard(resumeTick) }
+
         item {
             GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -621,6 +623,31 @@ private fun LockCard(resumeTick: Int) {
         PillButton("Supprimer le code maître", Modifier.fillMaxWidth(), filled = false) {
             com.mindfilter.app.service.MindFilterAdminReceiver.deactivate(ctx)
             com.mindfilter.app.data.LockManager.disable()
+        }
+    }
+}
+
+@Composable
+private fun KeeperCard(resumeTick: Int) {
+    val g = LocalGlass.current
+    val ctx = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val granted = remember(resumeTick) { com.mindfilter.app.service.ServiceKeeper.canRestore(ctx) }
+    val cmd = "adb shell pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS"
+    GlassCard {
+        Header(
+            Icons.Filled.Lock,
+            if (granted) g.positive else g.warning,
+            "Réactivation automatique",
+            if (granted) "Active · le service est rallumé s'il est coupé" else "Inactive · une commande ADB à lancer une fois depuis le PC",
+        )
+        if (!granted) {
+            Spacer(Modifier.height(10.dp))
+            Text(cmd, color = g.text, fontSize = 13.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            Spacer(Modifier.height(10.dp))
+            PillButton("Copier la commande", Modifier.fillMaxWidth()) {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(cmd))
+            }
         }
     }
 }

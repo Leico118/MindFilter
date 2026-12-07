@@ -65,6 +65,25 @@ class MindFilterAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // Une erreur au démarrage ne doit jamais faire planter le service (Android le couperait).
+        try {
+            connect()
+        } catch (e: Throwable) {
+            com.mindfilter.app.CrashLog.record(this, e, "démarrage du service")
+        }
+        try { ServiceKeeper.start(this) } catch (_: Throwable) { }
+    }
+
+    /** Fil d'analyse arrêté par une erreur : on le relance. */
+    private fun ensureWorker() {
+        if (!::worker.isInitialized || worker.isAlive) return
+        worker = HandlerThread("mindfilter-scan").also { it.start() }
+        workerHandler = Handler(worker.looper)
+        scanPending = false
+        requestScan(0)
+    }
+
+    private fun connect() {
         AppSettings.init(this)
         worker = HandlerThread("mindfilter-scan").also { it.start() }
         workerHandler = Handler(worker.looper)
@@ -158,6 +177,7 @@ class MindFilterAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Une erreur ici ne doit jamais arrêter le service (Android le couperait) : elle est notée.
         try {
+            ensureWorker()
             handleEvent(event)
         } catch (e: Throwable) {
             com.mindfilter.app.CrashLog.record(this, e, "événement")
