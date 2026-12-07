@@ -57,6 +57,7 @@ object ServiceKeeper {
             val next = cur.split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it) != component(app) } + me
             Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next.joinToString(":"))
             Settings.Secure.putInt(app.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            com.mindfilter.app.EventLog.log("service réactivé automatiquement")
             true
         } catch (_: Exception) {
             false
@@ -75,6 +76,12 @@ object ServiceKeeper {
                     false,
                     object : ContentObserver(main) {
                         override fun onChange(selfChange: Boolean) {
+                            val list = try {
+                                Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                                    .split(':').filter { it.isNotBlank() }.joinToString(", ") { it.substringBefore('/') }
+                            } catch (_: Exception) { "?" }
+                            com.mindfilter.app.EventLog.log("LISTE ACCESSIBILITÉ MODIFIÉE · MindFilter actif=${isEnabled(app)} · services : $list")
+                            Thread { com.mindfilter.app.Diagnostics.snapshot(app) }.start()
                             main.removeCallbacksAndMessages(null)
                             main.postDelayed({ ensure(app) }, 800)
                         }

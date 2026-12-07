@@ -105,6 +105,12 @@ object Diagnostics {
             append(" · réactivation auto : ").append(com.mindfilter.app.service.ServiceKeeper.canRestore(app)).append("\n\n")
             append("== Derniers arrêts ==\n").append(exitReasons(app)).append('\n')
             CrashLog.read(app)?.let { append("== Dernière erreur ==\n").append(it).append("\n\n") }
+            append("== Événements ==\n").append(EventLog.dump()).append("\n\n")
+            val cur = File(app.filesDir, LAST)
+            if (cur.exists()) {
+                append("== Journal actuel ==\n")
+                append(cur.readText().lines().takeLast(150).joinToString("\n")).append("\n\n")
+            }
             val prev = File(app.filesDir, PREV)
             if (prev.exists()) {
                 append("== Journal avant le dernier arrêt ==\n")

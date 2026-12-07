@@ -154,6 +154,7 @@ class ImageAnalyzer(
         val callback = object : AccessibilityService.TakeScreenshotCallback {
             override fun onSuccess(result: AccessibilityService.ScreenshotResult) = process(result, windowOrigin)
             override fun onFailure(errorCode: Int) {
+                com.mindfilter.app.EventLog.log("capture refusée ($errorCode)")
                 VisionStats.shotsFailed++
                 VisionStats.lastError = VisionStats.errorText(errorCode)
                 busy = false
@@ -206,6 +207,7 @@ class ImageAnalyzer(
             return
         }
         VisionStats.shotsOk++
+        if (VisionStats.shotsOk % 10 == 1) com.mindfilter.app.EventLog.log("captures d'écran réussies : ${VisionStats.shotsOk}")
         val windowOnly = usingWindow
         val crops = ArrayList<Pair<Candidate, Bitmap>>()
         var list0: List<Candidate> = emptyList()

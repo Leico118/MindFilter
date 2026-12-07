@@ -65,6 +65,8 @@ class MindFilterAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        com.mindfilter.app.EventLog.init(this)
+        com.mindfilter.app.EventLog.log("SERVICE CONNECTÉ")
         // Une erreur au démarrage ne doit jamais faire planter le service (Android le couperait).
         try {
             connect()
@@ -805,6 +807,7 @@ class MindFilterAccessibilityService : AccessibilityService() {
         // Vérification seulement pour une vraie nouvelle fenêtre (pas pour un changement de page
         // à l'intérieur de la même fenêtre, où un 2e retour irait trop loin).
         val target = leaveWindow
+        com.mindfilter.app.EventLog.log("retour automatique (contenu masqué ouvert)")
         main.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 120)
         main.postDelayed({
             val still = try { rootInActiveWindow?.windowId } catch (_: Exception) { null }
@@ -937,6 +940,7 @@ class MindFilterAccessibilityService : AccessibilityService() {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastTamperAt < 800) return
         lastTamperAt = now
+        com.mindfilter.app.EventLog.log("verrouillage : écran Android protégé fermé ($pkg)")
         performGlobalAction(GLOBAL_ACTION_BACK)
         performGlobalAction(GLOBAL_ACTION_HOME)
         try {
@@ -983,11 +987,18 @@ class MindFilterAccessibilityService : AccessibilityService() {
         requestScan(150)
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        com.mindfilter.app.EventLog.log("SERVICE DÉTACHÉ PAR ANDROID (onUnbind)")
+        return super.onUnbind(intent)
+    }
+
     override fun onInterrupt() {
+        com.mindfilter.app.EventLog.log("onInterrupt")
         clearMasks()
     }
 
     override fun onDestroy() {
+        com.mindfilter.app.EventLog.log("SERVICE DÉTRUIT (onDestroy)")
         ServiceStatus.connected.value = false
         ServiceStatus.currentlyMasked.value = 0
         scope.cancel()
