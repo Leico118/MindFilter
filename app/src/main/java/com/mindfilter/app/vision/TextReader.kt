@@ -42,9 +42,17 @@ class TextReader(ctx: Context) {
     /** Texte lu (vide si rien de fiable). */
     fun read(bitmap: Bitmap): String {
         val t = tess ?: return ""
-        // Agrandit les petites images : Tesseract lit mieux un texte assez grand.
-        val src = if (bitmap.width < 700) {
-            Bitmap.createScaledBitmap(bitmap, bitmap.width * 2, bitmap.height * 2, true)
+        if (bitmap.isRecycled || bitmap.width < 8 || bitmap.height < 8) return ""
+        // Agrandit les petites images (Tesseract lit mieux un texte assez grand), sans jamais
+        // dépasser ~2 millions de pixels : au-delà, la mémoire déborde et Android ferme l'appli.
+        val px = bitmap.width.toLong() * bitmap.height
+        val scale = when {
+            bitmap.width < 700 && px * 4 <= MAX_PIXELS -> 2f
+            px > MAX_PIXELS -> kotlin.math.sqrt(MAX_PIXELS.toDouble() / px).toFloat()
+            else -> 1f
+        }
+        val src = if (scale != 1f) {
+            Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(8), (bitmap.height * scale).toInt().coerceAtLeast(8), true)
         } else {
             bitmap
         }
@@ -64,5 +72,9 @@ class TextReader(ctx: Context) {
     fun close() {
         tess?.recycle()
         tess = null
+    }
+
+    private companion object {
+        const val MAX_PIXELS = 2_000_000L
     }
 }

@@ -231,6 +231,9 @@ class ImageAnalyzer(
                 if (r.width() < 100 || r.height() < 100) continue
                 if (masks.any { it.contains(r.centerX() + origin.left, r.centerY() + origin.top) }) continue
                 var crop = Bitmap.createBitmap(shot, r.left, r.top, r.width(), r.height())
+                // Zone = écran entier : Android renvoie la MÊME image. Copie obligatoire, sinon elle
+                // serait effacée avec la capture et la lecture du texte planterait.
+                if (crop === shot) crop = shot.copy(Bitmap.Config.ARGB_8888, false) ?: continue
                 if (c.zone) {
                     // Publication entière : on y cherche la bande qui contient l'image.
                     // Seule une vraie image de publication compte (grande bande), pas une vignette.
@@ -242,7 +245,8 @@ class ImageAnalyzer(
                         continue
                     }
                     val sub = Bitmap.createBitmap(crop, band.left, band.top, band.width(), band.height())
-                    crop.recycle()
+                    // Bande = image entière : c'est la même image, il ne faut pas l'effacer.
+                    if (sub !== crop) crop.recycle()
                     crop = sub
                 }
                 crops.add(c to crop)
@@ -252,6 +256,7 @@ class ImageAnalyzer(
             // 1re passe, rapide : chaque image reconnue est masquée tout de suite.
             val undecided = ArrayList<Triple<Candidate, Bitmap, Long>>()
             for ((c, crop) in crops) {
+                if (crop.isRecycled) continue
                 val hash = dHash(crop)
                 // Image signalée « pas à masquer » dans le journal : on la laisse.
                 if (ImageAllowList.isAllowed(service, hash)) {
@@ -286,6 +291,7 @@ class ImageAnalyzer(
             }
             // 2e passe : lecture du texte dans les images restantes (plus lente).
             for ((c, crop, hash) in undecided) {
+                if (crop.isRecycled) continue
                 // Vidéo déjà vérifiée une fois : la lecture du texte (lente) n'est pas refaite à
                 // chaque nouvelle image de la vidéo, seule l'analyse rapide l'est.
                 val recheck = c.video && synchronized(verdicts) { cleanAt.containsKey(c.key) }
@@ -372,6 +378,7 @@ class ImageAnalyzer(
      *  - un objet reconnu (araignée, arme…) doit être net ET nettement devant les autres objets.
      */
     private fun fastAnalyze(img: Bitmap, bigVideo: Boolean): Verdict {
+        if (img.isRecycled) return Verdict("")
         val themes = enabledThemes
         // Deuxième avis : les 5 objets les plus probables (calculé une seule fois).
         val top = objects?.takeIf { it.available }?.recognize(img, top = 5).orEmpty()
@@ -468,6 +475,7 @@ class ImageAnalyzer(
 
     /** Texte écrit dans l'image (mèmes, captures d'articles…). */
     private fun textAnalyze(img: Bitmap): Verdict {
+        if (img.isRecycled || img.width < 8 || img.height < 8) return Verdict.CLEAN
         // Image réduite : la lecture est bien plus rapide et reste fiable pour un texte lisible.
         val src = if (img.width > 900) Bitmap.createScaledBitmap(img, 900, img.height * 900 / img.width, true) else img
         val text = reader?.takeIf { it.available }?.read(src).orEmpty()
