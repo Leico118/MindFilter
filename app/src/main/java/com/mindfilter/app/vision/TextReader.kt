@@ -40,7 +40,12 @@ class TextReader(ctx: Context) {
     }
 
     /** Texte lu (vide si rien de fiable). */
+    /** Certitude moyenne (0-100) de la dernière lecture. */
+    @Volatile var lastConfidence = 0
+        private set
+
     fun read(bitmap: Bitmap): String {
+        lastConfidence = 0
         val t = tess ?: return ""
         if (bitmap.isRecycled || bitmap.width < 8 || bitmap.height < 8) return ""
         // Agrandit les petites images (Tesseract lit mieux un texte assez grand), sans jamais
@@ -61,6 +66,7 @@ class TextReader(ctx: Context) {
             val text = t.getUTF8Text().orEmpty()
             val conf = t.meanConfidence()
             t.clear()
+            lastConfidence = conf
             if (conf < 45) "" else text.replace(Regex("\\s+"), " ").trim()
         } catch (e: Throwable) {
             ""

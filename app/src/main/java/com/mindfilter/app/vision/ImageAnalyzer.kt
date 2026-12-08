@@ -484,10 +484,29 @@ class ImageAnalyzer(
         if (src !== img) src.recycle()
         if (text.length >= 8) {
             classifier?.classify(text)?.let {
+                if (!ocrTrusted(text, it.words, reader?.lastConfidence ?: 0)) {
+                    VisionStats.lastRejected = "texte d'image douteux écarté : ${it.words.joinToString(", ")}"
+                    return Verdict.CLEAN
+                }
                 return Verdict("${it.label} (texte de l'image)", "texte lu dans l'image", it.words)
             }
         }
         return Verdict.CLEAN
+    }
+
+    /**
+     * La lecture du texte d'une image se trompe souvent sur les petits textes en majuscules des
+     * menus de jeux et d'applis (« CAREER » lu « CANCER »…). Un seul mot ne suffit donc que si la
+     * lecture est très sûre ET s'il ne se trouve pas dans une rangée de mots en majuscules.
+     */
+    private fun ocrTrusted(text: String, words: List<String>, confidence: Int): Boolean {
+        val distinct = words.map { it.lowercase() }.distinct()
+        if (distinct.size >= 2 || distinct.any { it.contains(' ') }) return true
+        if (confidence < OCR_SURE) return false
+        val tokens = text.split(' ').filter { it.isNotBlank() }
+        val caps = tokens.count { t -> t.length >= 2 && t.any { it.isLetter() } && t.none { it.isLowerCase() } }
+        // Texte surtout en majuscules (menu, interface de jeu) : pas fiable pour un mot isolé.
+        return tokens.isNotEmpty() && caps * 2 < tokens.size
     }
 
     /** Empreinte visuelle (dHash 64 bits) : identique pour la même image, même redimensionnée. */
@@ -536,6 +555,8 @@ class ImageAnalyzer(
     }
 
     companion object {
+        /** Certitude de lecture au-delà de laquelle un seul mot lu dans une image suffit. */
+        const val OCR_SURE = 82
         /** Android limite les captures d'un service d'accessibilité (~3 par seconde). */
         const val MIN_INTERVAL_MS = 340L
         /** Une vidéo visible est revérifiée à cet intervalle tant qu'elle n'est pas masquée. */
