@@ -778,7 +778,18 @@ private fun catClimat(): Category =
             sub(
                 "climat.rechauffement", "Réchauffement climatique",
                 t("climat.rechauffement.projections", "Projections alarmantes", s("point de non-retour", "point de bascule", "emballement climatique", "catastrophe climatique", "effondrement climatique", "urgence climatique", "giec", "planète invivable", "invivable*", "scénario catastrophe", "collapsologie"), m("réchauffement climatique", "dérèglement climatique", "changement climatique")),
-                t("climat.rechauffement.records", "Records de température", s("record de chaleur", "records de chaleur", "record de température", "records de température", "canicule*", "vague de chaleur", "dôme de chaleur", "température record", "températures record*", "jamais aussi chaud", "année la plus chaude", "mois le plus chaud", "fournaise")),
+                t(
+                    "climat.rechauffement.records", "Records de température",
+                    s("record de chaleur", "records de chaleur", "record de température", "records de température", "dôme de chaleur", "température record", "températures record*", "jamais aussi chaud", "année la plus chaude", "mois le plus chaud", "fournaise"),
+                    // « Canicule » seule (souvenir, blague, météo de l'été) ne suffit pas : il faut
+                    // un signe d'alerte ou de danger.
+                    m("canicule*", "vague de chaleur", "vagues de chaleur"),
+                    all(
+                        STRONG,
+                        listOf("canicule*", "vague de chaleur", "vagues de chaleur"),
+                        listOf("record*", "alerte*", "vigilance", "danger*", "dangereu*", "mort*", "décès", "victime*", "étouffant*", "suffocant*", "insupportable", "40 degrés", "45 degrés", "incendie*", "sécheresse*", "plan canicule", "hôpita*", "urgence*", "personnes âgées", "déshydrat*", "chaleur extrême", "historique", "écrasante", "meurtri*"),
+                    ),
+                ),
                 t("climat.rechauffement.consequences", "Conséquences graves", s("fonte des glaces", "fonte des glaciers", "montée des eaux", "niveau de la mer", "niveau des océans", "réfugiés climatiques", "désertification", "acidification des océans", "blanchissement des coraux", "permafrost", "pergélisol"), m("sécheresse*")),
             ),
             sub(

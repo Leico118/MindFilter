@@ -19,8 +19,8 @@ android {
         applicationId = "com.mindfilter.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 71
-        versionName = "1.0.2"
+        versionCode = 72
+        versionName = "1.0.3"
     }
 
     signingConfigs {
