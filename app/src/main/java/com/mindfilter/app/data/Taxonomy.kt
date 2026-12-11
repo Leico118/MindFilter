@@ -157,6 +157,18 @@ val CREATIVE_MARKERS = listOf(
 )
 
 /**
+ * Contexte « publicité, concours, promotion » : une pub ou un jeu-concours n'est pas une
+ * actualité inquiétante (« rupture de stock », « offre choc », « dernière chance »…).
+ */
+val COMMERCE_MARKERS = listOf(
+    "sponsorise", "sponsorisee", "sponsored", "publicite", "contenu sponsorise", "partenariat remunere",
+    "a gagner", "a remporter", "concours", "tirage au sort", "tentez votre chance", "jeu concours",
+    "code promo", "promo", "promotion*", "soldes", "black friday", "cyber monday", "calendrier de l avent",
+    "livraison offerte", "livraison gratuite", "en savoir plus", "acheter maintenant", "commandez", "precommande*",
+    "offre speciale", "offre limitee", "prix choc", "bon d achat", "carte cadeau",
+)
+
+/**
  * Contexte « histoire, documentaire, archives » : un naufrage de 1912 ou la mort de Napoléon
  * ne sont pas une actualité anxiogène.
  */
@@ -825,7 +837,12 @@ private fun catMenaces(): Category =
             ),
             sub(
                 "menaces.collectives", "Menaces collectives",
-                t("menaces.collectives.penuries", "Pénuries", s("pénurie*", "rupture de stock", "ruptures de stock", "rayons vides", "rationnement*", "rationné*", "stocks épuisés")),
+                t(
+                    "menaces.collectives.penuries", "Pénuries",
+                    s("pénurie*", "rayons vides", "rationnement*", "rationné*"),
+                    // « Rupture de stock » / « stocks épuisés » : surtout un argument de vente.
+                    m("rupture de stock", "ruptures de stock", "stocks épuisés"),
+                ),
                 t("menaces.collectives.evacuations", "Évacuations", s("évacuation*", "évacué*", "évacuer", "ordre d'évacuation", "confinez-vous", "mise à l'abri", "périmètre de sécurité")),
                 t("menaces.collectives.alertes", "Alertes de sécurité", s("alerte de sécurité", "alerte sécurité", "fr-alert", "fr alert", "alerte maximale", "état d'urgence", "état d'alerte", "alerte rouge", "alerte à la population", "niveau d'alerte"), m("sirènes")),
             ),

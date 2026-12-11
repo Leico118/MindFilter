@@ -1,5 +1,6 @@
 package com.mindfilter.app.engine
 
+import com.mindfilter.app.data.COMMERCE_MARKERS
 import com.mindfilter.app.data.CREATIVE_MARKERS
 import com.mindfilter.app.data.CustomFilter
 import com.mindfilter.app.data.HISTORY_MARKERS
@@ -181,6 +182,7 @@ class KeywordClassifier(
     private val fictionWords: List<CompiledAlt> = FICTION_MARKERS.mapNotNull { CompiledAlt.compile(it) }
     private val creativeWords: List<CompiledAlt> = CREATIVE_MARKERS.mapNotNull { CompiledAlt.compile(it) }
     private val historyWords: List<CompiledAlt> = HISTORY_MARKERS.mapNotNull { CompiledAlt.compile(it) }
+    private val commerceWords: List<CompiledAlt> = COMMERCE_MARKERS.mapNotNull { CompiledAlt.compile(it) }
 
     /** Thèmes non cochés qui peuvent empêcher un masquage (true = décoché dans une catégorie cochée). */
     private val vetoes: List<Pair<CompiledTheme, Boolean>>
@@ -327,7 +329,8 @@ class KeywordClassifier(
         val fiction = fictionWords.any { tokens.present(it) && it.regex.containsMatchIn(norm) }
         // Contexte création / loisir (cosplay, LEGO, dessin…) ou histoire / documentaire.
         val soft = creativeWords.any { tokens.present(it) && it.regex.containsMatchIn(norm) } ||
-            historyWords.any { tokens.present(it) && it.regex.containsMatchIn(norm) }
+            historyWords.any { tokens.present(it) && it.regex.containsMatchIn(norm) } ||
+            commerceWords.any { tokens.present(it) && it.regex.containsMatchIn(norm) }
         // blocked = aux niveaux bas, ce contexte empêche tout masquage (sauf filtres
         // personnels et thèmes qui ignorent le contexte, comme les contenus pour adultes).
         var penalty = 0
