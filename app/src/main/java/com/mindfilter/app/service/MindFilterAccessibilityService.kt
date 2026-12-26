@@ -97,6 +97,9 @@ class MindFilterAccessibilityService : AccessibilityService() {
         tracker = MaskTracker(
             frameMs = frameIntervalMs(),
             screenHeight = { resources.displayMetrics.heightPixels },
+            // La page vient de s'arrêter : nouvelle analyse tout de suite (ce qui vient
+            // d'apparaître est masqué sans attendre le prochain événement de l'appli).
+            onIdle = { requestScan(0) },
         ) { updates, lost, at ->
             main.post {
                 try {

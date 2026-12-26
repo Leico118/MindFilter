@@ -31,6 +31,8 @@ class MaskTracker(
     private val screenHeight: () -> Int,
     /** Appelé (depuis ce fil) avec les nouvelles zones et les masques perdus. */
     private val onUpdate: (updates: List<Pair<String, Rect>>, lost: List<String>, at: Long) -> Unit,
+    /** Appelé quand la page s'arrête de bouger (pour relancer aussitôt une analyse). */
+    private val onIdle: () -> Unit = {},
 ) {
     class Tracked(val key: String, val node: AccessibilityNodeInfo, val clip: Rect, val start: Rect)
 
@@ -45,6 +47,18 @@ class MaskTracker(
         var ey = 0f
         /** Images consécutives où la lecture semblait aberrante (saut improbable). */
         var suspect = 0
+        // Applis qui mettent à jour les positions par à-coups (Chrome, pages web) : la position
+        // lue reste figée plusieurs images puis saute. On prolonge alors le mouvement entre deux
+        // mises à jour au lieu de laisser le masque s'arrêter puis sauter (tremblement).
+        /** Dernière vraie mise à jour de position, et vitesse mesurée entre deux mises à jour. */
+        var lastChangeAt = 0L
+        var rv = 0f
+        /** Écart moyen (ms) entre deux vraies mises à jour. */
+        var gap = 0f
+        /** > 0 : cette liste se met à jour par à-coups. */
+        var chunky = 0
+        /** Mouvement prolongé depuis la dernière vraie mise à jour (px). */
+        var virt = 0f
     }
 
     private val thread = HandlerThread("mindfilter-track").also { it.start() }
@@ -117,12 +131,17 @@ class MaskTracker(
                 // Fin du mouvement : dernière position SANS étirement, pour que le masque reprenne
                 // exactement la taille de la publication (pas de saut à la prochaine analyse).
                 val hadStretch = motions.values.any { it.ex != 0f || it.ey != 0f }
-                motions.values.forEach { it.vx = 0f; it.vy = 0f; it.lastAt = 0L; it.ex = 0f; it.ey = 0f; it.suspect = 0 }
-                if (hadStretch) {
+                val hadVirt = motions.values.any { it.virt != 0f }
+                motions.values.forEach {
+                    it.vx = 0f; it.vy = 0f; it.lastAt = 0L; it.ex = 0f; it.ey = 0f; it.suspect = 0
+                    it.lastChangeAt = 0L; it.rv = 0f; it.virt = 0f
+                }
+                if (hadStretch || hadVirt) {
                     val rest = list.filter { it.key !in lostKeys && states.containsKey(it.key) }
                         .map { it.key to Rect(states.getValue(it.key).mask) }
                     if (rest.isNotEmpty()) onUpdate(rest, emptyList(), start)
                 }
+                onIdle()
                 return
             }
             val h = screenHeight().coerceAtLeast(1)
@@ -213,7 +232,10 @@ class MaskTracker(
                 } else {
                     m.suspect = 0
                 }
-                if (reads.isEmpty()) continue
+                if (reads.isEmpty()) {
+                    // Rien de relu cette image : on garde quand même le mouvement prolongé.
+                    continue
+                }
 
                 // 2. Déplacement commun de la liste (médiane) et vitesse.
                 val mdx = reads.map { it.third[0] }.sorted()[reads.size / 2]
@@ -229,6 +251,32 @@ class MaskTracker(
                     m.vx = 0f; m.vy = 0f
                 }
                 m.lastAt = start
+
+                // 2 bis. Mises à jour par à-coups : vitesse mesurée entre deux VRAIES mises à jour,
+                // et mouvement prolongé entre elles. Pour une appli normale (mise à jour à chaque
+                // image), rien ne change.
+                if (abs(mdy) > MICRO_PX) {
+                    val g = if (m.lastChangeAt == 0L) 0L else start - m.lastChangeAt
+                    if (g in 1L..250L) {
+                        val v = mdy.toFloat() / g
+                        m.rv = if (m.rv == 0f) v else 0.5f * m.rv + 0.5f * v
+                        m.gap = if (m.gap == 0f) g.toFloat() else 0.7f * m.gap + 0.3f * g
+                        m.chunky = if (g > frameMs * 5 / 2) (m.chunky + 1).coerceAtMost(4) else (m.chunky - 1).coerceAtLeast(0)
+                    } else {
+                        m.rv = 0f
+                    }
+                    m.lastChangeAt = start
+                    m.virt = 0f
+                } else if (m.chunky >= 2 && m.rv != 0f && dt in 1L..120L && start - m.lastChangeAt <= (m.gap * 1.3f).toLong()) {
+                    m.virt += m.rv * dt
+                    val cap = abs(m.rv) * m.gap * 1.3f
+                    m.virt = m.virt.coerceIn(-cap, cap)
+                } else {
+                    // Plus de mise à jour : la page a ralenti ou s'est arrêtée, on revient en douceur.
+                    m.virt *= 0.5f
+                    if (abs(m.virt) < 1f) m.virt = 0f
+                    if (m.lastChangeAt != 0L && start - m.lastChangeAt > 300L) m.rv = 0f
+                }
 
                 // 3. Nouvelles positions : exactes pour les publications relues, déplacement
                 //    commun pour les autres.
@@ -254,13 +302,20 @@ class MaskTracker(
                 //    il est nul quand la page bouge à peine : le masque ne « pulse » plus.
                 val lead = (SystemClock.uptimeMillis() - start) + frameMs
                 val cap = h / 4f
-                m.ey = smoothStretch(m.ey, if (abs(m.vy) < MIN_STRETCH_SPEED) 0f else (m.vy * lead).coerceIn(-cap, cap))
+                // Vitesse : pour une liste « par à-coups », celle mesurée entre deux vraies mises à
+                // jour (la vitesse image par image y alterne entre 0 et de grands sauts).
+                val sy = if (m.chunky >= 2 && m.rv != 0f) m.rv else m.vy
+                m.ey = smoothStretch(m.ey, if (abs(sy) < MIN_STRETCH_SPEED) 0f else (sy * lead).coerceIn(-cap, cap))
                 m.ex = smoothStretch(m.ex, if (abs(m.vx) < MIN_STRETCH_SPEED) 0f else (m.vx * lead).coerceIn(-cap, cap))
                 val ey = m.ey.roundToInt()
                 val ex = m.ex.roundToInt()
+                val vy = m.virt.roundToInt()
                 for (t in alive) {
                     if (t.key in lostKeys) continue
                     val out = Rect(states.getValue(t.key).mask)
+                    // Mouvement prolongé : le masque couvre la dernière position lue ET la
+                    // position prévue (le contenu réel est entre les deux) : rien ne dépasse.
+                    if (vy < 0) out.top += vy else out.bottom += vy
                     if (ey < 0) out.top += ey else out.bottom += ey
                     if (ex < 0) out.left += ex else out.right += ex
                     updates.add(t.key to out)
