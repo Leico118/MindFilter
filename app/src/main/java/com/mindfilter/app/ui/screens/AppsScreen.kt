@@ -92,6 +92,7 @@ fun AppsScreen() {
     val ctx = LocalContext.current
     val s by AppSettings.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
+    val initialMonitored = remember { s.monitoredPackages }
     val apps by produceState<List<InstalledApp>?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { loadApps(ctx) }
     }
@@ -127,21 +128,24 @@ fun AppsScreen() {
                 }
             }
         } else {
+            // Les sections sont figées à l'ouverture de l'écran : cocher une appli ne la fait pas
+            // sauter en haut de la liste pendant qu'on fait défiler.
+            val order = initialMonitored ?: s.monitoredPackages
             val filtered = list.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
-            val monitored = filtered.filter { it.pkg in s.monitoredPackages }
-            val suggested = filtered.filter { it.pkg !in s.monitoredPackages && it.pkg in DEFAULT_MONITORED }
-            val others = filtered.filter { it.pkg !in s.monitoredPackages && it.pkg !in DEFAULT_MONITORED }
+            val monitored = filtered.filter { it.pkg in order }
+            val suggested = filtered.filter { it.pkg !in order && it.pkg in DEFAULT_MONITORED }
+            val others = filtered.filter { it.pkg !in order && it.pkg !in DEFAULT_MONITORED }
             if (monitored.isNotEmpty()) {
-                item { SectionTitle("Surveillées (${monitored.size})") }
-                items(monitored, key = { "m" + it.pkg }) { AppRow(it, true) }
+                item { SectionTitle("Surveillées (${s.monitoredPackages.size})") }
+                items(monitored, key = { "m" + it.pkg }) { AppRow(it, it.pkg in s.monitoredPackages) }
             }
             if (suggested.isNotEmpty()) {
                 item { SectionTitle("Suggérées") }
-                items(suggested, key = { "s" + it.pkg }) { AppRow(it, false) }
+                items(suggested, key = { "s" + it.pkg }) { AppRow(it, it.pkg in s.monitoredPackages) }
             }
             if (others.isNotEmpty()) {
                 item { SectionTitle("Autres applications") }
-                items(others, key = { "o" + it.pkg }) { AppRow(it, false) }
+                items(others, key = { "o" + it.pkg }) { AppRow(it, it.pkg in s.monitoredPackages) }
             }
         }
     }
@@ -150,7 +154,9 @@ fun AppsScreen() {
 @Composable
 private fun AppRow(app: InstalledApp, monitored: Boolean) {
     val g = LocalGlass.current
-    GlassCard(corner = 22.dp, padding = 12.dp, onClick = { AppSettings.setPackageMonitored(app.pkg, !monitored) }) {
+    // Seul l'interrupteur coche / décoche : poser le doigt sur la ligne pour faire défiler ne
+    // change plus rien.
+    GlassCard(corner = 22.dp, padding = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (app.icon != null) {
                 Image(app.icon, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
